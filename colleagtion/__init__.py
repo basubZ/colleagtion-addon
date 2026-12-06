@@ -17,12 +17,17 @@ LIGHTS_BLEND = "lights.blend"
 LIGHTS_ROOT_COLL = "Lights"
 TORSO_BONE = "torso"
 
-# оверлеи камеры: (файл, opacity)
+# Camera overlays: (file, opacity)
 CAM_OVERLAYS = (
-    ("safe_zone_1.png", 0.5),
-    ("safe_zone_dop.png", 1.0),
+    ("safe_zone_reel.png", 0.5),
+    ("safe_zone_horizontaly.png", 1.0),
+    ("safe_zone_vertical.png", 1.0),
 )
-OVERLAY_RES = 1920
+OVERLAY_RES = 1440
+# Overlay hidden during playblast (the Reels UI); the masks stay visible
+PLAYBLAST_HIDDEN_OVERLAY = "safe_zone_reel"
+# Background images whose name starts with this are treated as addon overlays
+OVERLAY_PREFIX = "safe_zone"
 
 BOKEH_IMAGE = "bokeh.png"
 
@@ -984,7 +989,7 @@ class KK_OT_add_lights(bpy.types.Operator):
 class KK_OT_add_camera_overlay(bpy.types.Operator):
     bl_idname = "kk.add_camera_overlay"
     bl_label = "Add camera overlay"
-    bl_description = "Композиция 1920x1920 + 2 safe-zone оверлея в камеру"
+    bl_description = "Set resolution to 1440x1440 and add safe-zone overlays to the camera"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
@@ -992,21 +997,31 @@ class KK_OT_add_camera_overlay(bpy.types.Operator):
         obj = context.active_object
         cam = obj if (obj is not None and obj.type == "CAMERA") else scene.camera
         if cam is None or cam.type != "CAMERA":
-            self.report({"ERROR"}, "Выбери камеру (или назначь активную камеру сцены).")
+            self.report({"ERROR"}, "Select a camera (or set the scene camera).")
             return {"CANCELLED"}
 
-        # композиция 1920x1920
+        # Square 1440x1440 composition
         scene.render.resolution_x = OVERLAY_RES
         scene.render.resolution_y = OVERLAY_RES
         scene.render.resolution_percentage = 100
 
         cd = cam.data
         cd.show_background_images = True
+        cd.show_passepartout = True
+        cd.passepartout_alpha = 1.0
+
+        # Remove overlays from older addon versions (safe_zone_1, safe_zone_dop, ...)
+        wanted = {os.path.splitext(f)[0].lower() for f, _ in CAM_OVERLAYS}
+        for b in list(cd.background_images):
+            img = getattr(b, "image", None)
+            name = os.path.splitext(img.name)[0].lower() if img else ""
+            if name.startswith(OVERLAY_PREFIX) and not any(name.startswith(w) for w in wanted):
+                cd.background_images.remove(b)
 
         for fname, opacity in CAM_OVERLAYS:
             path = os.path.join(os.path.dirname(__file__), fname)
             if not os.path.exists(path):
-                self.report({"WARNING"}, "Нет файла %s рядом с аддоном." % fname)
+                self.report({"WARNING"}, "Missing %s next to the addon." % fname)
                 continue
             img = bpy.data.images.load(path, check_existing=True)
             try:
@@ -1026,9 +1041,10 @@ class KK_OT_add_camera_overlay(bpy.types.Operator):
             bg.image = img
             bg.alpha = opacity
             bg.display_depth = "FRONT"
-            bg.frame_method = "FIT"
+            bg.frame_method = "CROP"
+            bg.show_background_image = True
 
-        self.report({"INFO"}, "Оверлей добавлен, композиция %dx%d." % (OVERLAY_RES, OVERLAY_RES))
+        self.report({"INFO"}, "Overlays added, resolution %dx%d." % (OVERLAY_RES, OVERLAY_RES))
         return {"FINISHED"}
 
 
@@ -1214,13 +1230,13 @@ class KK_OT_playblast(bpy.types.Operator):
         saved = {k: getattr(overlay, k) for k in ov_bools}
         saved_persp = rv3d.view_perspective
 
-        # на время плейбласта прячем safe_zone_1, safe_zone_dop оставляем
+        # Hide the Reels UI overlay during playblast; the masks stay visible
         hidden_bgs = []
         for cam in bpy.data.cameras:
             for bg in cam.background_images:
                 img = getattr(bg, "image", None)
                 name = os.path.splitext(img.name)[0].lower() if img else ""
-                if name.startswith(os.path.splitext(CAM_OVERLAYS[0][0])[0].lower()):
+                if name.startswith(PLAYBLAST_HIDDEN_OVERLAY):
                     hidden_bgs.append((bg, bg.show_background_image))
                     try:
                         bg.show_background_image = False

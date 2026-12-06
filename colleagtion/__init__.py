@@ -34,7 +34,7 @@ BOKEH_IMAGE = "bokeh.png"
 # import characters
 ASSET_LIB_NAME = "characters"
 RIGS_PREFIX = "KOLLEGI_rigs"
-DEFAULT_RIG_VERSION = "5.7"
+DEFAULT_RIG_VERSION = "5.8"
 CHARACTERS_COLL = "Characters"
 CHARACTERS = (
     "Boss", "UST", "Buhgaltersha", "VS",

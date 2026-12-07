@@ -31,6 +31,16 @@ OVERLAY_PREFIX = "safe_zone"
 
 BOKEH_IMAGE = "bokeh.png"
 
+# Film Grain (Blender essentials compositor asset), added at the end of the compose
+FILM_GRAIN_GROUP = "Film Grain"
+FILM_GRAIN_SETTINGS = {
+    "Factor": 0.387,
+    "Preset": "Custom",
+    "Film Gauge": "35 mm",
+    "Style": "Cinematic Soft",
+    "Animated": True,
+}
+
 # import characters
 ASSET_LIB_NAME = "characters"
 RIGS_PREFIX = "KOLLEGI_rigs"
@@ -89,20 +99,94 @@ def _blend_path():
     return os.path.join(os.path.dirname(__file__), BLEND_FILE)
 
 
-def _get_or_append_group():
-    """Возвращает нод-группу, при необходимости добавляя её из compose.blend."""
-    g = bpy.data.node_groups.get(NODE_GROUP_NAME)
-    if g is not None:
-        return g
+def _append_group_fresh(path, name):
+    """Append node group `name` from `path`, always replacing any existing copy.
 
-    path = _blend_path()
+    Existing groups with the same names (the group itself and the groups nested
+    in it) are replaced by the fresh ones: their users are remapped and the old
+    copies are removed, so nothing ends up with a .001 suffix.
+    """
     if not os.path.exists(path):
         return None
+    with bpy.data.libraries.load(path, link=False) as (src, _dst):
+        if name not in src.node_groups:
+            return None
 
-    with bpy.data.libraries.load(path, link=False) as (src, dst):
-        if NODE_GROUP_NAME in src.node_groups:
-            dst.node_groups = [NODE_GROUP_NAME]
-    return bpy.data.node_groups.get(NODE_GROUP_NAME)
+    # Move every local group out of the way, so the appended ones keep their
+    # exact names; then drop the old copies that the new ones replace.
+    parked = {}
+    for g in list(bpy.data.node_groups):
+        if g.library is None:
+            orig = g.name
+            g.name = "kk_parked_" + orig
+            parked[orig] = g
+    before = set(bpy.data.node_groups)
+    try:
+        with bpy.data.libraries.load(path, link=False) as (src, dst):
+            dst.node_groups = [name]
+    finally:
+        new_groups = [g for g in bpy.data.node_groups if g not in before]
+        new_names = {g.name: g for g in new_groups}
+        for orig, old in parked.items():
+            fresh = new_names.get(orig)
+            if fresh is not None:
+                old.user_remap(fresh)
+                bpy.data.node_groups.remove(old)
+            else:
+                old.name = orig
+    for g in new_groups:
+        try:
+            if g.asset_data is not None:
+                g.asset_clear()
+        except Exception:
+            pass
+    return bpy.data.node_groups.get(name)
+
+
+def _get_or_append_group():
+    """Load the compositor group from compose.blend, overwriting an existing one."""
+    return _append_group_fresh(_blend_path(), NODE_GROUP_NAME)
+
+
+def _add_film_grain(tree):
+    """Insert Blender's essentials 'Film Grain' node right before Group Output."""
+    path = os.path.join(bpy.utils.system_resource('DATAFILES') or "",
+                        "assets", "nodes", "compositing_nodes_essentials.blend")
+    fg = _append_group_fresh(path, FILM_GRAIN_GROUP)
+    if fg is None:
+        return False
+    out = _find_node(tree, "NodeGroupOutput")
+    if out is None or not out.inputs or not out.inputs[0].is_linked:
+        return False
+    target = out.inputs[0]
+    src_sock = target.links[0].from_socket
+    node = tree.nodes.new("CompositorNodeGroup")
+    node.node_tree = fg
+    node.label = FILM_GRAIN_GROUP
+    node.location = (out.location.x, out.location.y + 220)
+    out.location.x += 260
+    for key, val in FILM_GRAIN_SETTINGS.items():
+        sock = node.inputs.get(key)
+        if sock is None:
+            continue
+        try:
+            sock.default_value = val
+        except Exception:
+            pass
+    links = tree.links
+    links.new(src_sock, node.inputs["Input"])
+    # everything that took the final image (Group Output, Viewer) now takes the grain
+    for link in list(src_sock.links):
+        if link.to_node is node:
+            continue
+        if link.to_node.bl_idname in ("NodeGroupOutput", "CompositorNodeViewer"):
+            to = link.to_socket
+            links.remove(link)
+            links.new(node.outputs[0], to)
+    for v in tree.nodes:
+        if v.bl_idname == "CompositorNodeViewer":
+            v.location.x = out.location.x
+    return True
 
 
 def _find_node(tree, bl_idname):
@@ -754,6 +838,9 @@ class KK_OT_setup_file(bpy.types.Operator):
         except Exception:
             pass
         scene.compositing_node_group = g
+
+        if not _add_film_grain(g):
+            self.report({"WARNING"}, "Film Grain node not added (essentials asset not found).")
 
         # нода Render Layers должна смотреть на текущую сцену/вьюлеер
         for n in g.nodes:

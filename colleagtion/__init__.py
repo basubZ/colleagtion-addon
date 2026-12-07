@@ -17,13 +17,14 @@ LIGHTS_BLEND = "lights.blend"
 LIGHTS_ROOT_COLL = "Lights"
 TORSO_BONE = "torso"
 
-# Camera overlays: (file, opacity)
+# Camera overlays: (file, opacity, visible)
 CAM_OVERLAYS = (
-    ("safe_zone_reel.png", 0.5),
-    ("safe_zone_horizontaly.png", 1.0),
-    ("safe_zone_vertical.png", 1.0),
+    ("safe_zone_reel.png", 0.5, True),
+    ("safe_zone_horizontaly.png", 1.0, True),
+    ("safe_zone_vertical.png", 1.0, False),
 )
-OVERLAY_RES = 1440
+OVERLAY_RES_X = 1440
+OVERLAY_RES_Y = 1350
 # Overlay hidden during playblast (the Reels UI); the masks stay visible
 PLAYBLAST_HIDDEN_OVERLAY = "safe_zone_reel"
 # Background images whose name starts with this are treated as addon overlays
@@ -1076,7 +1077,7 @@ class KK_OT_add_lights(bpy.types.Operator):
 class KK_OT_add_camera_overlay(bpy.types.Operator):
     bl_idname = "kk.add_camera_overlay"
     bl_label = "Add camera overlay"
-    bl_description = "Set resolution to 1440x1440 and add safe-zone overlays to the camera"
+    bl_description = "Set resolution to 1440x1350 and add safe-zone overlays to the camera"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
@@ -1087,9 +1088,9 @@ class KK_OT_add_camera_overlay(bpy.types.Operator):
             self.report({"ERROR"}, "Select a camera (or set the scene camera).")
             return {"CANCELLED"}
 
-        # Square 1440x1440 composition
-        scene.render.resolution_x = OVERLAY_RES
-        scene.render.resolution_y = OVERLAY_RES
+        # 1440x1350 (4:5) composition
+        scene.render.resolution_x = OVERLAY_RES_X
+        scene.render.resolution_y = OVERLAY_RES_Y
         scene.render.resolution_percentage = 100
 
         cd = cam.data
@@ -1098,14 +1099,14 @@ class KK_OT_add_camera_overlay(bpy.types.Operator):
         cd.passepartout_alpha = 1.0
 
         # Remove overlays from older addon versions (safe_zone_1, safe_zone_dop, ...)
-        wanted = {os.path.splitext(f)[0].lower() for f, _ in CAM_OVERLAYS}
+        wanted = {os.path.splitext(f)[0].lower() for f, _a, _v in CAM_OVERLAYS}
         for b in list(cd.background_images):
             img = getattr(b, "image", None)
             name = os.path.splitext(img.name)[0].lower() if img else ""
             if name.startswith(OVERLAY_PREFIX) and not any(name.startswith(w) for w in wanted):
                 cd.background_images.remove(b)
 
-        for fname, opacity in CAM_OVERLAYS:
+        for fname, opacity, visible in CAM_OVERLAYS:
             path = os.path.join(os.path.dirname(__file__), fname)
             if not os.path.exists(path):
                 self.report({"WARNING"}, "Missing %s next to the addon." % fname)
@@ -1129,9 +1130,9 @@ class KK_OT_add_camera_overlay(bpy.types.Operator):
             bg.alpha = opacity
             bg.display_depth = "FRONT"
             bg.frame_method = "CROP"
-            bg.show_background_image = True
+            bg.show_background_image = visible
 
-        self.report({"INFO"}, "Overlays added, resolution %dx%d." % (OVERLAY_RES, OVERLAY_RES))
+        self.report({"INFO"}, "Overlays added, resolution %dx%d." % (OVERLAY_RES_X, OVERLAY_RES_Y))
         return {"FINISHED"}
 
 

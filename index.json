@@ -1,0 +1,31 @@
+{
+  "version": "v1",
+  "blocklist": [],
+  "data": [
+    {
+      "schema_version": "1.0.0",
+      "id": "colleagtion",
+      "name": "Collegtion",
+      "tagline": "Pipeline tools: compose, blur, lights, import, playblast",
+      "version": "1.3.7",
+      "type": "add-on",
+      "maintainer": "Basiubins Animation Corp",
+      "license": [
+        "SPDX:GPL-2.0-or-later"
+      ],
+      "blender_version_min": "5.1.0",
+      "website": "https://github.com/basubZ/colleagtion-addon",
+      "permissions": {
+        "files": "Import from asset libraries, write playblasts"
+      },
+      "tags": [
+        "Pipeline",
+        "Compositing",
+        "Animation"
+      ],
+      "archive_url": "./colleagtion-1.3.7.zip",
+      "archive_size": 717520,
+      "archive_hash": "sha256:da292d2613bcf847da99a026fd181d8cb542c8129e4f939f237d905b587bfb65"
+    }
+  ]
+}
